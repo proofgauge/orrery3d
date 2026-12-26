@@ -81,6 +81,16 @@ _STUDIO_HTML = r"""<!doctype html>
   .desc { margin:14px 4px 0; color:var(--muted); font-size:13px; }
   .status { margin-top:8px; font-size:12px; color:var(--accent2); min-height:16px; }
   @media (max-width: 980px) { main { grid-template-columns: 1fr; } .export { grid-template-columns: 1fr 1fr; } }
+
+:root { color-scheme: dark; }
+input:focus-visible, select:focus-visible, textarea:focus-visible,
+button:focus-visible, a:focus-visible {
+  outline: 3px solid #88dbff;
+  outline-offset: 2px;
+}
+@media (forced-colors: active) {
+  :focus-visible { outline-color: Highlight; }
+}
 </style>
 </head>
 <body>
@@ -93,10 +103,10 @@ _STUDIO_HTML = r"""<!doctype html>
     <h2>Presets</h2>
     <div class="plist" id="presets"></div>
     <h2>Camera &amp; motion</h2>
-    <div class="control"><label>Tilt <strong id="tiltV"></strong></label><input type="range" id="tilt" min="5" max="90" step="1"></div>
-    <div class="control"><label>Azimuth <strong id="azV"></strong></label><input type="range" id="azimuth" min="-180" max="180" step="1"></div>
-    <div class="control"><label>Speed <strong id="speedV"></strong></label><input type="range" id="speed" min="0" max="4" step="0.05" value="1"></div>
-    <div class="control"><label>Trails <strong id="trailsV"></strong></label><input type="range" id="trails" min="0" max="2" step="0.05" value="1"></div>
+    <div class="control"><label for="tilt">Tilt <strong id="tiltV"></strong></label><input type="range" id="tilt" min="5" max="90" step="1"></div>
+    <div class="control"><label for="azimuth">Azimuth <strong id="azV"></strong></label><input type="range" id="azimuth" min="-180" max="180" step="1"></div>
+    <div class="control"><label for="speed">Speed <strong id="speedV"></strong></label><input type="range" id="speed" min="0" max="4" step="0.05" value="1"></div>
+    <div class="control"><label for="trails">Trails <strong id="trailsV"></strong></label><input type="range" id="trails" min="0" max="2" step="0.05" value="1"></div>
     <div class="control"><label for="days"><span id="epochLabel">Epoch offset</span> <strong id="daysV"></strong></label><input type="range" id="days" min="-180" max="180" step="1" value="0"></div>
     <label class="check"><input type="checkbox" id="labels" checked> Show labels</label>
     <p class="desc" id="desc"></p>
@@ -118,10 +128,10 @@ _STUDIO_HTML = r"""<!doctype html>
         <a href="/api/mars.csv" download>CSV</a><a href="/api/mars.json" download>JSON</a></p>
     </div>
     <div class="panel export">
-      <div class="control"><label>Format</label><select id="format"><option>png</option><option>gif</option><option selected>mp4</option></select></div>
-      <div class="control"><label>Resolution</label><select id="resolution"><option>640x360</option><option>960x540</option><option selected>1280x720</option><option>1920x1080</option></select></div>
-      <div class="control"><label>Duration (s)</label><input type="number" id="duration" min="1" max="60" step="0.5" value="6"></div>
-      <div class="control"><label>FPS</label><input type="number" id="fps" min="5" max="60" step="1" value="24"></div>
+      <div class="control"><label for="format">Format</label><select id="format"><option>png</option><option>gif</option><option selected>mp4</option></select></div>
+      <div class="control"><label for="resolution">Resolution</label><select id="resolution"><option>640x360</option><option>960x540</option><option selected>1280x720</option><option>1920x1080</option></select></div>
+      <div class="control"><label for="duration">Duration (s)</label><input type="number" id="duration" min="1" max="60" step="0.5" value="6"></div>
+      <div class="control"><label for="fps">FPS</label><input type="number" id="fps" min="5" max="60" step="1" value="24"></div>
       <button class="btn primary" id="exportBtn">Export</button>
     </div>
     <div class="status" id="status"></div>
