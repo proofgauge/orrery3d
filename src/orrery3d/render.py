@@ -51,6 +51,10 @@ class SceneOptions:
 def _validate(opts: SceneOptions) -> None:
     if opts.width < 16 or opts.height < 16 or opts.width > 7680 or opts.height > 4320:
         raise ValueError("resolution must be between 16x16 and 7680x4320")
+    for key in ("speed", "trails", "days", "tilt", "azimuth"):
+        value = getattr(opts, key)
+        if value is not None and not np.isfinite(value):
+            raise ValueError(f"{key} must be finite")
     if opts.speed < 0:
         raise ValueError("speed must be non-negative")
     if opts.trails < 0:
@@ -329,6 +333,15 @@ def _time(p: Preset, opts: SceneOptions, t: float, duration: float | None, still
     return base + t * opts.speed * (p.span_days / duration if duration > 0 else 0.0)
 
 
+def scene_progress(p: Preset, opts: SceneOptions, t: float, duration: float | None, still: bool) -> float:
+    """Map a diagram to [0, 1], retaining the exact endpoint and a frozen start."""
+    if still or duration is None:
+        return p.still_days if opts.days is None else opts.days
+    start = 0.0 if opts.days is None else opts.days
+    progress = start + t / duration * opts.speed
+    return progress if progress <= 1 else progress % 1.0
+
+
 def render_inner(c: Canvas, p: Preset, opts: SceneOptions, t: float, duration: float | None, still: bool) -> None:
     seed = 5 if opts.seed is None else opts.seed
     space_background(c, seed, tint=(0.03, 0.032, 0.05), stars=0.9)
@@ -459,6 +472,10 @@ def render_frame(opts: SceneOptions, t: float = 0.0, duration: float | None = No
     """Render one frame as uint8 RGB. ``t`` is animation time in seconds."""
     _validate(opts)
     p = with_overrides(opts.preset, tilt=opts.tilt, azimuth=opts.azimuth)
+    if p.scene not in ("inner", "outer") and opts.days is not None and not 0 <= opts.days <= 1:
+        raise ValueError(f"{p.name} uses progress between 0 and 1 for --days")
+    if not np.isfinite(t) or t < 0 or (duration is not None and (not np.isfinite(duration) or duration <= 0)):
+        raise ValueError("time must be finite and non-negative, duration finite and positive")
     c = Canvas(opts.width, opts.height, ss=opts.supersample)
     fn = SCENES[p.scene]
     fn(c, p, opts, t, duration, still)

@@ -68,12 +68,18 @@ class Canvas:
 
     # -- primitives ----------------------------------------------------------
     def _blend_layer(self, layer: Image.Image, additive: bool = False) -> None:
-        arr = np.asarray(layer, dtype=np.float32) / 255.0
+        # Most chart labels and markers occupy only a few pixels of the frame.
+        box = layer.getbbox()
+        if box is None:
+            return
+        x0, y0, x1, y1 = box
+        dst = self.rgb[y0:y1, x0:x1]
+        arr = np.asarray(layer.crop(box), dtype=np.float32) / 255.0
         alpha = arr[..., 3:4]
         if additive:
-            self.rgb += arr[..., :3] * alpha
+            dst += arr[..., :3] * alpha
         else:
-            self.rgb = self.rgb * (1.0 - alpha) + arr[..., :3] * alpha
+            dst[:] = dst * (1.0 - alpha) + arr[..., :3] * alpha
 
     def polyline(self, pts: np.ndarray, color: Color, width: float = 1.0, alpha: float = 1.0,
                  additive: bool = False, dash: tuple[float, float] | None = None,

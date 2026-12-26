@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import shutil
 import subprocess
 import tempfile
@@ -47,8 +48,8 @@ def check_size(width: int, height: int) -> None:
 
 
 def frame_count(duration: float, fps: float) -> int:
-    if duration <= 0 or fps <= 0:
-        raise ValueError("duration and fps must be positive")
+    if not math.isfinite(duration * fps) or duration <= 0 or fps <= 0:
+        raise ValueError("duration and fps must be finite and positive")
     return max(1, int(round(duration * fps)))
 
 
@@ -73,10 +74,17 @@ def iter_frames(
             progress(i + 1, n)
 
 
-def render_still(preset: str = "inner-solar", *, width: int = 1280, height: int = 720, **options):
+def render_still(
+    preset: str = "inner-solar", *, width: int = 1280, height: int = 720,
+    snapshot_time: float | None = None, duration: float = 6.0, **options,
+):
+    """Render a configured still, or a snapshot from the animation timeline."""
     check_size(width, height)
     get_preset(preset)
-    return render_frame(SceneOptions(preset=preset, width=width, height=height), still=True)
+    opts = SceneOptions(preset=preset, width=width, height=height, **options)
+    if snapshot_time is None:
+        return render_frame(opts)
+    return render_frame(opts, t=snapshot_time, duration=duration, still=False)
 
 
 def encode_mp4(seq_dir: Path, out: Path, fps: float) -> None:
@@ -116,8 +124,8 @@ def render_to_file(
     out.parent.mkdir(parents=True, exist_ok=True)
     started = _time.perf_counter()
     if kind == "png":
-        img = render_still(preset, width=width, height=height, **options)
-        Image.fromarray(img).save(out, optimize=True)
+        img = render_still(preset, width=width, height=height, duration=duration, **options)
+        Image.fromarray(img).save(out, format="PNG", optimize=True)
         frames = 1
     else:
         _require_ffmpeg()

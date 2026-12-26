@@ -7,6 +7,7 @@ import json
 import tempfile
 import threading
 import webbrowser
+from dataclasses import asdict
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -15,6 +16,7 @@ from urllib.parse import parse_qs, urlparse
 from PIL import Image
 
 from orrery3d.export import render_to_file
+from orrery3d.observations import mars_observations, observation_table
 from orrery3d.presets import PRESET_NAMES, PRESETS
 from orrery3d.render import SceneOptions, render_frame
 
@@ -58,10 +60,14 @@ _STUDIO_HTML = r"""<!doctype html>
   .check { display:flex; gap:8px; align-items:center; font-size:13px; color:var(--muted); }
   .stage { position:relative; background:#030305; border:1px solid var(--border); border-radius:14px; overflow:hidden; }
   .stage img { display:block; width:100%; aspect-ratio:16/9; object-fit:contain; background:#030305; }
-  .hud { position:absolute; left:14px; top:12px; display:flex; gap:8px; }
+  .hud { align-items:center; position:absolute; right:14px; top:12px; display:flex; gap:8px; }
+  #marsTools { margin-top:14px; }
+  #marsTools nav { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  #marsTools a { color:var(--accent2); font-size:13px; padding:6px; }
+  #marsTools p { color:var(--muted); font-size:13px; margin:12px 0 0; }
   .chip { font-size:11px; padding:4px 9px; border-radius:6px; background:rgba(8,7,5,.72); border:1px solid rgba(216,179,106,.35);
           color:var(--accent2); letter-spacing:.06em; }
-  .busy { position:absolute; right:14px; top:12px; font-size:11px; color:var(--muted); opacity:0; transition:opacity .2s; }
+  .busy { font-size:11px; color:var(--muted); opacity:0; transition:opacity .2s; }
   .busy.on { opacity:1; }
   .transport { display:flex; align-items:center; gap:12px; margin-top:14px; padding:12px 16px; }
   .btn { padding:9px 16px; border-radius:9px; border:1px solid var(--border); background:var(--card); color:var(--text);
@@ -91,20 +97,25 @@ _STUDIO_HTML = r"""<!doctype html>
     <div class="control"><label>Azimuth <strong id="azV"></strong></label><input type="range" id="azimuth" min="-180" max="180" step="1"></div>
     <div class="control"><label>Speed <strong id="speedV"></strong></label><input type="range" id="speed" min="0" max="4" step="0.05" value="1"></div>
     <div class="control"><label>Trails <strong id="trailsV"></strong></label><input type="range" id="trails" min="0" max="2" step="0.05" value="1"></div>
-    <div class="control"><label>Epoch offset <strong id="daysV"></strong></label><input type="range" id="days" min="-180" max="180" step="1" value="0"></div>
+    <div class="control"><label for="days"><span id="epochLabel">Epoch offset</span> <strong id="daysV"></strong></label><input type="range" id="days" min="-180" max="180" step="1" value="0"></div>
     <label class="check"><input type="checkbox" id="labels" checked> Show labels</label>
     <p class="desc" id="desc"></p>
   </aside>
   <section>
     <div class="stage">
       <img id="preview" alt="preview" />
-      <div class="hud"><span class="chip" id="chip">inner-solar</span></div>
-      <div class="busy" id="busy">rendering…</div>
+      <div class="hud"><span class="busy" id="busy">rendering…</span><span class="chip" id="chip">inner-solar</span></div>
     </div>
     <div class="panel transport">
       <button class="btn" id="play">▶ Play</button>
-      <input type="range" id="timeline" min="0" max="1000" step="1" value="0">
+      <input type="range" aria-label="Animation time" id="timeline" min="0" max="1000" step="1" value="0">
       <span class="time" id="timeV">0.00 s</span>
+    </div>
+    <div class="panel" id="marsTools" hidden>
+      <h2>Observe Mars from Earth</h2>
+      <nav id="events" aria-label="Set the start to a model event"></nav>
+      <p>Jump to a model event or compare closest approach and opposition in the full table.
+        <a href="/api/mars.csv" download>CSV</a><a href="/api/mars.json" download>JSON</a></p>
     </div>
     <div class="panel export">
       <div class="control"><label>Format</label><select id="format"><option>png</option><option>gif</option><option selected>mp4</option></select></div>
@@ -120,11 +131,14 @@ _STUDIO_HTML = r"""<!doctype html>
 let meta = null, preset = "inner-solar", playing = false, t = 0, timer = null, pending = null, seq = 0;
 const $ = (id) => document.getElementById(id);
 
+function isOrbit() {
+  return ["inner", "outer"].includes(meta.presets[preset].scene);
+}
+
 function currentDays() {
   const p = meta.presets[preset];
   const off = parseFloat($("days").value);
-  if (p.scene === "inner" || p.scene === "outer") return p.still_days + off;
-  return Math.min(1, Math.max(0, 0.62 + off / 360));
+  return isOrbit() ? p.still_days + off : off;
 }
 
 function params() {
@@ -136,18 +150,19 @@ function params() {
   q.set("trails", $("trails").value);
   q.set("days", currentDays());
   q.set("labels", $("labels").checked ? "1" : "0");
-  q.set("t", t.toFixed(3));
+  q.set("t", t);
   q.set("duration", $("duration").value);
   q.set("animate", (playing || t > 0) ? "1" : "0");
   return q;
 }
 
 function refresh() {
+  seq++;
   $("tiltV").textContent = $("tilt").value + "°";
   $("azV").textContent = $("azimuth").value + "°";
   $("speedV").textContent = parseFloat($("speed").value).toFixed(2) + "×";
   $("trailsV").textContent = parseFloat($("trails").value).toFixed(2);
-  $("daysV").textContent = $("days").value;
+  $("daysV").textContent = isOrbit() ? $("days").value + " d" : (currentDays() * 100).toFixed(2) + "%";
   $("timeV").textContent = t.toFixed(2) + " s";
   if (pending) clearTimeout(pending);
   pending = setTimeout(loadFrame, playing ? 0 : 80);
@@ -159,7 +174,9 @@ function loadFrame() {
   const img = new Image();
   img.onload = () => {
     if (my !== seq) return;
-    $("preview").src = img.src;
+    img.id = "preview";
+    img.alt = meta.presets[preset].title;
+    $("preview").replaceWith(img);
     $("busy").classList.remove("on");
     if (playing) {
       const dur = parseFloat($("duration").value) || 6;
@@ -168,7 +185,21 @@ function loadFrame() {
       refresh();
     }
   };
+  img.onerror = () => {
+    if (my !== seq) return;
+    $("busy").classList.remove("on");
+    playing = false;
+    $("play").textContent = "▶ Play";
+    $("status").textContent = "Preview failed. Check duration and scene settings.";
+  };
   img.src = "/api/frame?" + params().toString();
+}
+
+function resetTime() {
+  playing = false;
+  $("play").textContent = "▶ Play";
+  t = 0;
+  $("timeline").value = 0;
 }
 
 function selectPreset(name) {
@@ -176,16 +207,35 @@ function selectPreset(name) {
   const p = meta.presets[name];
   $("tilt").value = p.tilt;
   $("azimuth").value = p.azimuth;
+  $("epochLabel").textContent = isOrbit() ? "Epoch offset" : "Start progress";
+  Object.assign($("days"), isOrbit() ? {min:-180, max:180, step:1} : {min:0, max:1, step:"any"});
   $("days").value = 0;
+  $("marsTools").hidden = p.scene !== "retrograde";
+  $("tilt").disabled = $("azimuth").disabled = ["eclipse", "ptolemaic"].includes(p.scene);
+  $("trails").disabled = p.scene === "eclipse";
   $("chip").textContent = name;
   $("desc").textContent = p.description;
   document.querySelectorAll(".pbtn").forEach(b => b.classList.toggle("active", b.dataset.name === name));
-  t = 0;
+  resetTime();
   refresh();
 }
 
 async function init() {
   meta = await (await fetch("/api/meta")).json();
+  const eventNames = {station_1:"Station I", closest_approach:"Closest approach",
+                      opposition:"Opposition", station_2:"Station II"};
+  for (const event of meta.mars_events) {
+    const button = document.createElement("button");
+    button.className = "btn";
+    button.textContent = eventNames[event.event];
+    button.title = "J2000 + " + event.day_j2000.toFixed(2) + " days";
+    button.onclick = () => {
+      resetTime();
+      $("days").value = event.progress;
+      refresh();
+    };
+    $("events").appendChild(button);
+  }
   const list = $("presets");
   meta.names.forEach((name, i) => {
     const b = document.createElement("button");
@@ -195,7 +245,11 @@ async function init() {
     b.onclick = () => selectPreset(name);
     list.appendChild(b);
   });
-  ["tilt", "azimuth", "speed", "trails", "days", "labels", "duration"].forEach(id => $(id).addEventListener("input", refresh));
+  ["tilt", "azimuth", "speed", "trails", "labels"].forEach(id => $(id).addEventListener("input", refresh));
+  ["days", "duration"].forEach(id => $(id).addEventListener("input", () => {
+    resetTime();
+    refresh();
+  }));
   $("timeline").addEventListener("input", () => {
     const dur = parseFloat($("duration").value) || 6;
     t = parseInt($("timeline").value) / 1000 * dur;
@@ -218,6 +272,10 @@ async function init() {
       speed: parseFloat($("speed").value), trails: parseFloat($("trails").value),
       days: currentDays(), labels: $("labels").checked,
     };
+    if (body.format === "png") {
+      const visibleTime = new URL($("preview").src || location.href).searchParams.get("t");
+      body.snapshot_time = playing && visibleTime !== null ? Number(visibleTime) : t;
+    }
     try {
       const res = await fetch("/api/export", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       if (!res.ok) throw new Error(await res.text());
@@ -272,6 +330,7 @@ class StudioHandler(BaseHTTPRequestHandler):
         if url.path == "/api/meta":
             meta = {
                 "names": list(PRESET_NAMES),
+                "mars_events": [asdict(row) for row in mars_observations(events_only=True)],
                 "presets": {
                     n: {
                         "title": p.title,
@@ -285,6 +344,11 @@ class StudioHandler(BaseHTTPRequestHandler):
                 },
             }
             self._send(json.dumps(meta).encode(), "application/json")
+            return
+        if url.path in ("/api/mars.csv", "/api/mars.json"):
+            fmt = url.path.rsplit(".", 1)[1]
+            ctype = "text/csv; charset=utf-8" if fmt == "csv" else "application/json"
+            self._send(observation_table(fmt).encode(), ctype, filename=f"mars.{fmt}")
             return
         if url.path == "/api/frame":
             q = parse_qs(url.query)
@@ -346,6 +410,7 @@ class StudioHandler(BaseHTTPRequestHandler):
                     trails=float(body.get("trails", 1.0)),
                     days=body.get("days"),
                     labels=bool(body.get("labels", True)),
+                    **({"snapshot_time": body.get("snapshot_time")} if fmt == "png" else {}),
                 )
                 data = out.read_bytes()
         except (ValueError, TypeError, RuntimeError, json.JSONDecodeError) as exc:

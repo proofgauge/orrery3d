@@ -136,6 +136,15 @@ class Orbit:
         pts = self.perifocal(ea) @ self.rotation().T
         return pts[0] if scalar else pts
 
+    def velocity(self, t) -> np.ndarray:
+        """Heliocentric velocity in AU/day with the same shape as position(t)."""
+        ea = self.eccentric_anomaly(t)
+        # Differentiate M = E - e sin(E), then rotate the perifocal velocity.
+        rate = (TWO_PI / self.period) / (1.0 - self.e * np.cos(ea))
+        vx = -self.a * np.sin(ea) * rate
+        vy = self.b * np.cos(ea) * rate
+        return np.stack([vx, vy, np.zeros_like(vx)], axis=-1) @ self.rotation().T
+
     def eccentric_anomaly(self, t):
         return solve_kepler(self.mean_anomaly(t), self.e)
 
