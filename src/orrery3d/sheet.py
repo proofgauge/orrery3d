@@ -10,7 +10,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from orrery3d.canvas import font as _unused  # noqa: F401  (kept for API symmetry)
-from orrery3d.export import encode_gif
+from orrery3d.export import check_gif_fps, check_size, encode_gif, frame_count, staged_output
 from orrery3d.presets import PRESET_NAMES, PRESETS
 from orrery3d.render import SceneOptions, render_frame
 
@@ -94,8 +94,8 @@ def build_proof_sheet(output: str | Path, *, cell_width: int = 800, seed: int | 
     foot = "proofgauge / orrery3d   ·   CPU-only Keplerian renderer   ·   MIT"
     d.text((pad, height - footer_h + 4 * s), foot, font=_font(round(14 * s), "cormorant"), fill=MUTED)
     out = Path(output)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    canvas.save(out, optimize=True)
+    with staged_output(out) as staged:
+        canvas.save(staged, optimize=True)
     return out
 
 
@@ -104,30 +104,32 @@ def build_demo_gif(output: str | Path, *, width: int = 480, fps: int = 12, secon
     """Animated montage: each preset plays briefly, cross-faded into the next."""
     names = list(presets or PRESET_NAMES)
     height = round(width * 9 / 16)
-    n = max(2, int(round(seconds_per_preset * fps)))
-    fade = max(1, int(round(0.5 * fps)))
-    clips: list[list[np.ndarray]] = []
-    for name in names:
-        opts = SceneOptions(preset=name, width=width, height=height, seed=seed)
-        clip = []
-        for i in range(n + fade):
-            clip.append(render_frame(opts, t=i / fps, duration=n / fps, still=False).astype(np.float32))
-        clips.append(clip)
-    frames: list[np.ndarray] = []
-    k = len(clips)
-    for ci, clip in enumerate(clips):
-        nxt = clips[(ci + 1) % k]
-        for i in range(n):
-            frames.append(clip[i])
-        for j in range(fade):
-            a = (j + 1) / (fade + 1)
-            frames.append(clip[n + j] * (1 - a) + nxt[j] * a)
+    check_size(width, height)
+    check_gif_fps(fps)
+    n = max(2, frame_count(seconds_per_preset, fps))
+    fade = max(1, round(0.5 * fps))
+    clips = [SceneOptions(preset=name, width=width, height=height, seed=seed) for name in names]
+    duration = (n + 2 * fade) / fps
+
+    def sample(scene: SceneOptions, index: int) -> np.ndarray:
+        return render_frame(scene, t=index / fps, duration=duration, still=False)
+
     out = Path(output)
-    out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="orrery3d-demo-") as tmp:
         seq = Path(tmp)
-        for i, f in enumerate(frames):
-            Image.fromarray(np.clip(f + 0.5, 0, 255).astype(np.uint8)).save(seq / f"frame_{i:05d}.png",
-                                                                          compress_level=1)
-        encode_gif(seq, out, fps)
+        for ci, scene in enumerate(clips):
+            nxt = clips[(ci + 1) % len(clips)]
+            for i in range(n + fade):
+                # Each scene's first fade frames belong to the previous transition.
+                # Continue from that point without replaying its opening.
+                img = sample(scene, i + fade)
+                if i >= n:
+                    j = i - n
+                    a = (j + 1) / (fade + 1)
+                    incoming = sample(nxt, j)
+                    mix = img.astype(np.float32) * (1 - a) + incoming.astype(np.float32) * a
+                    img = (mix + 0.5).astype(np.uint8)
+                index = ci * (n + fade) + i
+                Image.fromarray(img).save(seq / f"frame_{index:05d}.png", compress_level=1)
+        encode_gif(seq, out, fps, frames=len(clips) * (n + fade))
     return out

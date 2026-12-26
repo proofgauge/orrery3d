@@ -70,6 +70,32 @@ orrery3d list
 - `--speed` multiplies animation pacing. Zero freezes the starting point. Diagrams wrap after progress 1. `--trails 0` hides orbital trails.
 - `observe` writes CSV to standard output by default or infers CSV/JSON from the output suffix. The default table has 211 daily samples and four additional event rows. `--samples` changes the uniform grid only.
 
+## Export checks
+
+`--format` selects the actual container even with an extensionless path.
+MP4 sends RGB frames directly to FFmpeg with libx264. Odd dimensions are
+padded to even dimensions for YUV 4:2:0. The JSON report gives the encoded
+size. For example, the commands below should report six H.264 frames at
+232 × 132 and a duration of one second.
+
+```bash
+orrery3d render -p mars-retrograde --event opposition --resolution 231x131 \
+  --duration 1 --fps 6 --format mp4 --json -o mars-video
+ffprobe -v error -show_entries stream=codec_name,width,height,nb_frames,duration mars-video
+```
+
+GIF export and the demo keep a temporary PNG sequence on disk. Separate
+palette and encoding passes avoid holding the decoded animation in memory.
+Allow temporary space for all frames. GIF delays have 10 ms precision.
+The last delay closes the timeline at the nearest centisecond for the
+rendered frame count. Use 10–30 fps for playback across common viewers.
+Some viewers clamp very short delays.
+
+`render`, `demo` and `sheet` write a temporary file beside the destination
+and replace it only after success. Use a regular file path in a writable
+directory. An interrupted render or encoder failure leaves the previous
+file in place. A successful export replaces that file.
+
 ## Python API
 
 ```python
