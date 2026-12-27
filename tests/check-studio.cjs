@@ -10,7 +10,7 @@ async function checkFrameSelection(page, root) {
   await fps.fill("");
   assert.ok(await save.isDisabled() && await play.isDisabled());
   await page.locator('.pbtn[data-name="solar-eclipse"]').click();
-  await page.locator("#labels").uncheck();
+  await page.locator("#labels").check();
   await page.locator("#resolution").selectOption("640x360");
   await page.locator("#format").selectOption("png");
   await page.locator("#duration").fill("1.5");
@@ -20,39 +20,56 @@ async function checkFrameSelection(page, root) {
   await page.locator("#duration").fill("1");
   await fps.fill("5");
 
-  async function waitFrame(index) {
-    await page.waitForFunction(i => {
+  async function waitFrame(index, labels = "0") {
+    await page.waitForFunction(([i, expectedLabels]) => {
       const image = document.querySelector("#preview");
       if (!image.complete || !image.naturalWidth || image.style.visibility === "hidden") return false;
       const q = new URL(image.src).searchParams;
-      return q.get("preset") === "solar-eclipse" && q.get("labels") === "0" &&
+      return q.get("preset") === "solar-eclipse" && q.get("labels") === expectedLabels &&
         q.get("duration") === "1" && q.get("fps") === "5" && q.get("frame") === String(i);
-    }, index);
+    }, [index, labels]);
     assert.equal(await timeline.inputValue(), String(index));
     assert.equal(await page.locator("#frameV").textContent(), "Frame " + index + " / 4");
     assert.equal(await page.locator("#timeV").textContent(), (index / 5).toFixed(3) + " s");
   }
-  await waitFrame(0);
+  await waitFrame(0, "1");
   assert.ok(await page.locator("#prev").isDisabled());
   await timeline.press("End");
-  await waitFrame(4);
+  await waitFrame(4, "1");
   assert.ok(await page.locator("#next").isDisabled());
   await page.locator("#prev").click();
+  await waitFrame(3, "1");
+  // A browser can reuse the decoded frame from the End key above without
+  // sending another request. Use a fresh URL for the preview we need to hold.
+  await page.locator("#labels").uncheck();
   await waitFrame(3);
 
   // Hold the next preview and the export independently. Use actual server
   // responses to exercise a slow render and a scene change during saving.
   const next = url => url.origin === root.origin && url.pathname === "/api/frame" &&
-    url.searchParams.get("frame") === "4";
+    url.searchParams.get("frame") === "4" && url.searchParams.get("labels") === "0";
   const saving = url => url.origin === root.origin && url.pathname === "/api/export";
   function gate() {
     let release;
     const ready = new Promise(resolve => { release = resolve; });
-    return { release, handle: async route => { await ready; await route.continue(); } };
+    return { release, ready };
   }
   const imageGate = gate(), exportGate = gate();
-  await page.route(next, imageGate.handle, { times: 1 });
-  await page.route(saving, exportGate.handle, { times: 1 });
+  await page.route(next, async route => {
+    await imageGate.ready;
+    await route.continue();
+  }, { times: 1 });
+  // Capture the server bytes before the browser consumes the response as a
+  // Blob. Some browsers return an empty response body after that conversion.
+  let serverPng;
+  await page.route(saving, async route => {
+    await exportGate.ready;
+    const response = await route.fetch({ timeout: 60000 });
+    assert.equal(response.status(), 200);
+    serverPng = await response.body();
+    assert.equal(serverPng.length, Number(response.headers()["content-length"]));
+    await route.fulfill({ response, body: serverPng });
+  }, { times: 1 });
   const nextRequest = page.waitForRequest(req => next(new URL(req.url())));
   await play.click();
   await nextRequest;
@@ -80,7 +97,8 @@ async function checkFrameSelection(page, root) {
   const file = await download;
   assert.equal(file.suggestedFilename(), "orrery3d-solar-eclipse-frame-3.png");
   const png = await readFile(await file.path());
-  assert.ok(png.equals(await (await encoded).body()));
+  assert.equal((await encoded).status(), 200);
+  assert.ok(png.equals(serverPng));
   assert.equal(png.toString("hex", 0, 8), "89504e470d0a1a0a");
   assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [640, 360]);
 }
