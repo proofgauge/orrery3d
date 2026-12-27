@@ -234,7 +234,7 @@ ZODIAC = ["Aries", "Taurus", "Gemini", "Cancer", "Leo", "Virgo", "Libra", "Scorp
           "Sagittarius", "Capricornus", "Aquarius", "Pisces"]
 
 
-def brass_plate(c: Canvas, cam: Camera, radius: float, zodiac: bool = True) -> None:
+def brass_plate(c: Canvas, cam: Camera, radius: float, zodiac: bool = True, *, labels: bool = True) -> None:
     """Obsidian disc with engraved brass rings, degree ticks and a zodiac band."""
     s = c.height / 720.0
     outer = circle3d(radius, z=-0.012, samples=480)
@@ -277,7 +277,7 @@ def brass_plate(c: Canvas, cam: Camera, radius: float, zodiac: bool = True) -> N
             q, _ = project(cam, seg, c)
             segs.append((q, BRASS, 1.2 * s, 0.8))
     c.segments(segs)
-    if zodiac:
+    if zodiac and labels:
         for k, name in enumerate(ZODIAC):
             a = np.radians(k * 30 + 15)
             rr = radius * 0.882
@@ -348,7 +348,7 @@ def render_inner(c: Canvas, p: Preset, opts: SceneOptions, t: float, duration: f
     cam = _camera(p, fov=30.0)
     plate_r = 2.25
     cam.fit(circle3d(plate_r * 1.02, samples=180), c.W, c.H, margin=0.93)
-    brass_plate(c, cam, plate_r, zodiac=True)
+    brass_plate(c, cam, plate_r, zodiac=True, labels=opts.labels)
     bodies = [MERCURY, VENUS, EARTH, MARS]
     scale = 1.0
     s = c.height / 720.0

@@ -730,13 +730,14 @@ def render_ptolemaic(c: Canvas, p: Preset, opts: SceneOptions, t: float, duratio
         segs.append((scr(seg), INK, 1.1 * s, 0.8))
     c.segments(segs)
 
-    from orrery3d.render import ZODIAC
+    if opts.labels:
+        from orrery3d.render import ZODIAC
 
-    for k, name in enumerate(ZODIAC):
-        a = np.radians(k * 30 + 15)
-        q = scr([[outer_r * 0.943 * np.cos(a), outer_r * 0.943 * np.sin(a)]])
-        c.text(float(q[0, 0]), float(q[0, 1]), name.upper(), "cinzel-regular", 11.5 * s, INK, anchor="mm",
-               tracking=1.8 * s)
+        for k, name in enumerate(ZODIAC):
+            a = np.radians(k * 30 + 15)
+            q = scr([[outer_r * 0.943 * np.cos(a), outer_r * 0.943 * np.sin(a)]])
+            c.text(float(q[0, 0]), float(q[0, 1]), name.upper(), "cinzel-regular", 11.5 * s, INK, anchor="mm",
+                   tracking=1.8 * s)
 
     # deferent (eccentric: centre offset from Earth = equant style)
     defer_c = np.array([0.0, 0.0])

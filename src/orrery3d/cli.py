@@ -44,6 +44,7 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--no-labels", action="store_true", help="hide titles and labels")
     r.add_argument("--duration", type=float, default=6.0, help="animation length in seconds")
     r.add_argument("--fps", type=float, default=24.0)
+    r.add_argument("--frame", type=int, help="Save a zero-based animation frame as PNG using --duration and --fps")
     r.add_argument("--resolution", type=parse_resolution, default=(1280, 720), help="WxH, e.g. 1920x1080")
     r.add_argument("--progress", action="store_true", help="print frame progress to stderr")
     r.add_argument("--json", action="store_true", help="print a JSON report")
@@ -100,6 +101,7 @@ def main(argv: list[str] | None = None) -> int:
                 height=h,
                 duration=args.duration,
                 fps=args.fps,
+                snapshot_frame=args.frame,
                 progress=progress if args.progress else None,
                 tilt=args.tilt,
                 azimuth=args.azimuth,

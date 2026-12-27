@@ -56,7 +56,7 @@ orrery3d studio --open
 orrery3d render [-p PRESET] [-o OUTPUT] [-f png|gif|mp4]
                 [--tilt DEG] [--azimuth DEG] [--speed X] [--days D | --event EVENT] [--trails X]
                 [--seed N] [--no-labels]
-                [--duration S] [--fps N] [--resolution WxH] [--progress] [--json]
+                [--duration S] [--fps N] [--frame N] [--resolution WxH] [--progress] [--json]
 orrery3d observe [-o TABLE] [-f csv|json] [--samples N | --events-only]
 orrery3d sheet  [-o proof-sheet.png] [--cell-width 800] [--seed N]
 orrery3d demo   [-o demo.gif] [--width 480] [--fps 12]
@@ -68,7 +68,25 @@ orrery3d list
 - `--days` sets a still's position or the animation's starting point. For `inner-solar` and `outer-giants`, supply model days from J2000.0. Other presets use progress from 0 to 1, for example `--days 0.5` for mid-eclipse or Halley's perihelion.
 - `--event` selects `station_1`, `closest_approach`, `opposition` or `station_2` in `mars-retrograde`. The exact progress comes from the selected row in `observe --events-only`.
 - `--speed` multiplies animation pacing. Zero freezes the starting point. Diagrams wrap after progress 1. `--trails 0` hides orbital trails.
+- `--no-labels` removes text, including the zodiac names on the brass and parchment dials. The rings and degree marks stay visible.
 - `observe` writes CSV to standard output by default or infers CSV/JSON from the output suffix. The default table has 211 daily samples and four additional event rows. `--samples` changes the uniform grid only.
+
+## Save a source frame for editing
+
+Use the same scene, duration, frame rate and size for the clip and PNG. This short example makes a five-frame diagram and saves its last frame for annotation.
+
+```bash
+orrery3d render -p solar-eclipse --days 0 --no-labels --resolution 160x90 \
+  --duration 1 --fps 5 -o diagram.mp4
+orrery3d render -p solar-eclipse --days 0 --no-labels --resolution 160x90 \
+  --duration 1 --fps 5 --frame 4 --json -o final.png
+```
+
+Frames start at zero. Here the five frames start at 0, 0.2, 0.4, 0.6 and 0.8 seconds. Frame 4 is the image shown up to the end of the clip. The PNG report identifies `source_frame`, `source_frames`, `source_fps` and `source_time` in seconds. PNG frame selection renders just the chosen frame and needs no FFmpeg installation.
+
+- The source has `max(1, round(duration * fps))` frames, with half-frame ties rounded to the even integer. The timestamp of frame `i` is `i / fps`. Invalid indices and `--frame` on animated output are rejected.
+- A PNG without `--frame` keeps the preset still. Frame 0 selects the start of the animation, which can be a different view. Python's `render_still` and `render_to_file` accept either `snapshot_frame=4, fps=5, duration=1` for a source frame or `snapshot_time=0.8, duration=1` for a time in seconds.
+- The PNG contains the original RGB image. MP4 compression, even-size padding and GIF palette conversion can change the encoded pixels. GIF timestamps also round to hundredths of a second.
 
 ## Export checks
 
@@ -94,7 +112,10 @@ Some viewers clamp very short delays.
 `render`, `demo` and `sheet` write a temporary file beside the destination
 and replace it only after success. Use a regular file path in a writable
 directory. An interrupted render or encoder failure leaves the previous
-file in place. A successful export replaces that file.
+file in place. A successful export replaces that file. Choose a separate
+name for each writer. The final check rejects symbolic links, files with
+multiple hard links and changes detected while staging. It does not lock
+the destination. The PNG sequence may be in a folder such as `50% done`.
 
 ## Python API
 
@@ -118,7 +139,11 @@ render_to_file("eclipse.mp4", "solar-eclipse", width=1920, height=1080, duration
 
 `orrery3d studio` starts a local dark-mode web UI (standard-library `http.server`, no extra dependencies) at <http://127.0.0.1:8765/>. Pick a preset, move the tilt, azimuth, speed, trail and epoch sliders, scrub or play the timeline for a live preview, and export PNG, GIF or MP4 at the resolution you choose.
 
-Select **Mars Retrograde** to jump to a model event or download the full CSV or JSON table. A PNG captures the current timeline position. GIF and MP4 exports begin at the configured start.
+Select **Mars Retrograde** to jump to a model event or download the full CSV or JSON table. The timeline uses the selected duration and FPS. **−1** and **+1** move a single frame, and the readout gives the current index and last valid index. Playback presents each frame in order and can run slower than the exported video on a busy CPU.
+
+Pause keeps the displayed frame. PNG export uses that frame at your selected resolution, even if the next preview is still loading. The preview is a 960 × 540 JPEG. After changing scene settings, wait for the fresh preview before saving. GIF and MP4 exports begin at the configured start.
+
+Run `python -m pytest tests/test_editor_frames.py` to check CLI, Studio and Python frame selection, label visibility and protection of existing files on an invalid selection.
 
 ## Reproduce and test
 
@@ -142,7 +167,7 @@ MIT © 2026 proofgauge
 
 ### Check keyboard access and preview sizing
 
-The check verifies form labels and confirms that the preview and controls fit at eight window widths, including 320 px.
+The check verifies form labels and confirms that the preview and controls fit at eight window widths, including 320 px. It also pauses playback while the next frame is loading and switches presets during export. It checks the selected frame, downloaded PNG bytes, filename and dimensions.
 
 Start Studio on the loopback interface. With Node.js, Playwright and its Chromium
 browser installed for testing, run this command in another terminal from the
