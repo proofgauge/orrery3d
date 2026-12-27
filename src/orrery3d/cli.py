@@ -5,8 +5,10 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from pathlib import Path
 
 from orrery3d import __version__
+from orrery3d.observations import EVENTS, mars_observations
 from orrery3d.presets import PRESET_NAMES, PRESETS
 
 
@@ -33,16 +35,26 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--tilt", type=float, default=None, help="camera elevation above the ecliptic, degrees (3-90)")
     r.add_argument("--azimuth", type=float, default=None, help="camera azimuth, degrees")
     r.add_argument("--speed", type=float, default=1.0, help="animation speed multiplier (1 = preset pacing)")
-    r.add_argument("--days", type=float, default=None,
-                   help="simulation epoch: days for orbital presets, 0-1 progress for retrograde/eclipse/comet/Ptolemaic")
+    epoch = r.add_mutually_exclusive_group()
+    epoch.add_argument("--days", type=float, default=None,
+                       help="simulation epoch: J2000 days for inner/outer, 0-1 progress for other diagrams")
+    epoch.add_argument("--event", choices=tuple(EVENTS.values()), help="start mars-retrograde at a model event")
     r.add_argument("--trails", type=float, default=1.0, help="trail length multiplier (0 disables trails)")
     r.add_argument("--seed", type=int, default=None, help="background star/texture seed")
     r.add_argument("--no-labels", action="store_true", help="hide titles and labels")
     r.add_argument("--duration", type=float, default=6.0, help="animation length in seconds")
     r.add_argument("--fps", type=float, default=24.0)
+    r.add_argument("--frame", type=int, help="Save a zero-based animation frame as PNG using --duration and --fps")
     r.add_argument("--resolution", type=parse_resolution, default=(1280, 720), help="WxH, e.g. 1920x1080")
     r.add_argument("--progress", action="store_true", help="print frame progress to stderr")
     r.add_argument("--json", action="store_true", help="print a JSON report")
+
+    obs = sub.add_parser("observe", help="tabulate the Mars retrograde scene in CSV or JSON")
+    obs.add_argument("-o", "--output", type=Path, help="table path (default: standard output)")
+    obs.add_argument("-f", "--format", choices=("csv", "json"), help="default: file extension, or CSV on stdout")
+    mode = obs.add_mutually_exclusive_group()
+    mode.add_argument("--samples", type=int, default=211, help="uniform samples (2-10001), plus four exact model events")
+    mode.add_argument("--events-only", action="store_true", help="just the stations, closest approach and opposition")
 
     s = sub.add_parser("sheet", help="render the 6-preset proof sheet")
     s.add_argument("-o", "--output", default="proof-sheet.png")
@@ -70,6 +82,11 @@ def main(argv: list[str] | None = None) -> int:
             from orrery3d.export import render_to_file
 
             w, h = args.resolution
+            if args.event:
+                if args.preset != "mars-retrograde":
+                    raise ValueError("--event requires --preset mars-retrograde")
+                events = mars_observations(events_only=True)
+                args.days = next(e.progress for e in events if e.event == args.event)
 
             def progress(done: int, total: int) -> None:
                 print("\r" + f"orrery3d: frame {done}/{total}", end="", file=sys.stderr, flush=True)
@@ -84,6 +101,7 @@ def main(argv: list[str] | None = None) -> int:
                 height=h,
                 duration=args.duration,
                 fps=args.fps,
+                snapshot_frame=args.frame,
                 progress=progress if args.progress else None,
                 tilt=args.tilt,
                 azimuth=args.azimuth,
@@ -101,6 +119,17 @@ def main(argv: list[str] | None = None) -> int:
                     f"orrery3d: {report['preset']} -> {report['output']} "
                     f"({report['format']}, {report['frames']} frame{plural}, {report['resolution']})"
                 )
+            return 0
+        if args.command == "observe":
+            from orrery3d.observations import observation_table
+
+            fmt = args.format or (args.output.suffix.lower()[1:] if args.output else "csv")
+            table = observation_table(fmt, args.samples, events_only=args.events_only)
+            if args.output:
+                args.output.parent.mkdir(parents=True, exist_ok=True)
+                args.output.write_text(table, encoding="utf-8", newline="")
+            else:
+                sys.stdout.write(table)
             return 0
         if args.command == "sheet":
             from orrery3d.sheet import build_proof_sheet
@@ -123,11 +152,11 @@ def main(argv: list[str] | None = None) -> int:
             for name in PRESET_NAMES:
                 print(f"  {name:<20} {PRESETS[name].description}")
             return 0
-    except (ValueError, TypeError, FileNotFoundError, RuntimeError) as exc:
-        print(f"orrery3d: error: {exc}", file=sys.stderr)
-        return 2
     except BrokenPipeError:
         return 1
+    except (ValueError, TypeError, OSError, RuntimeError) as exc:
+        print(f"orrery3d: error: {exc}", file=sys.stderr)
+        return 2
     return 1
 
 

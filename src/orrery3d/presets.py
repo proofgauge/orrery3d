@@ -13,8 +13,8 @@ class Preset:
     scene: str
     tilt: float
     azimuth: float
-    still_days: float
-    span_days: float  # simulated days covered by one animation loop at speed 1
+    still_days: float  # J2000 days for inner/outer, otherwise normalized scene progress
+    span_days: float  # actual model days where applicable
     trails: float = 1.0
     caption: str = ""
     extra: dict = field(default_factory=dict)
@@ -52,9 +52,9 @@ PRESETS: dict[str, Preset] = {
             "retrograde",
             tilt=58.0,
             azimuth=-15.0,
-            still_days=0.0,
-            span_days=240.0,
-            caption="Geocentric sightlines · retrograde loop",
+            still_days=1.0,
+            span_days=210.0,
+            caption="Earth overtakes Mars · fixed J2000 orbits",
         ),
         Preset(
             "solar-eclipse",
@@ -63,9 +63,9 @@ PRESETS: dict[str, Preset] = {
             "eclipse",
             tilt=24.0,
             azimuth=-30.0,
-            still_days=0.0,
-            span_days=1.0,
-            caption="Umbra · penumbra · diamond ring",
+            still_days=0.5,
+            span_days=0.0,
+            caption="Schematic geometry · sizes and distances exaggerated",
         ),
         Preset(
             "halley-comet",
@@ -74,7 +74,7 @@ PRESETS: dict[str, Preset] = {
             "halley",
             tilt=50.0,
             azimuth=-20.0,
-            still_days=0.0,
+            still_days=0.66,
             span_days=0.0,
             caption="1P/Halley · e = 0.967 · ion and dust tails",
         ),
@@ -85,7 +85,7 @@ PRESETS: dict[str, Preset] = {
             "ptolemaic",
             tilt=90.0,
             azimuth=0.0,
-            still_days=0.0,
+            still_days=0.62,
             span_days=0.0,
             caption="Deferent and epicycle · antique geocentric model",
         ),
